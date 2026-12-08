@@ -3,9 +3,10 @@
 #include <string.h>
 #include <math.h>
 #include <malloc.h>
-/*
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <gtk/gtk.h>
-*/
 #define RESET   "\033[0m"
 #define BLACK   "\033[30m"      /* Black */
 #define RED     "\033[31m"      /* Red */
@@ -39,6 +40,20 @@ char *mesi[] =
 };
 
 int dmesi[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+
+int is_leap_year(int year)
+{
+	return (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+}
+
+int days_in_month(int year, int month)
+{
+	if(month == 2)
+		return is_leap_year(year) ? 29 : 28;
+	if(month == 4 || month == 6 || month == 9 || month == 11)
+		return 30;
+	return 31;
+}
 
 /*
 la prima riga della matrice è in realtà l'ultima della tabII per rispettare l'indice che parte da 0
@@ -148,13 +163,12 @@ b = tossina
 
 */
 
-#define TRUE 1
-#define FALSE 0
+
 
 struct activity {
 	char id[2];
 	int altro;
-	char name[4];
+	char name[32];
 	int init;       /* giorno settimana in cui inizia */
 	int length;     /* quanti giorni dura */
 	char when[2];   /* M = mattina - P = pomeriggio */
@@ -205,92 +219,80 @@ int cursor; /* numero medico corrente */
 
 int get_day(int dnum)
 {
-int year, month, tb1, tab2;
+int year, month, q, m, k, j, h;
 
-month = fabs(dnum/100);
-year = dnum - month * 100;
-switch(year) {
-	case 23:
-		tb1 = 1;
-		break;
-	case 24:
-		tb1 = 3;
-		break;
-	case 25:
-		tb1 = 4;
-		break;
-	case 26:
-		tb1 = 5;
-		break;
-	}
-switch(month) {
-	case 1:
-		if ((year / 4) == 0)
-			tab2 = tb2[tb1][5];
-		else
-			tab2 = tb2[tb1][6];
-		break;
-	case 2:
-		if ((year / 4) == 0)
-			tab2 = tb2[tb1][1];
-		else
-			tab2 = tb2[tb1][2];
-		break;
-	case 3: case 11:
-		tab2 = tb2[tb1][2];
-		break;
-	case 4: case 7:
-		tab2 = tb2[tb1][5];
-		break;
-	case 5:
-		tab2 = tb2[tb1][0];
-		break;
-	case 6:
-		tab2 = tb2[tb1][3];
-		break;
-	case 8:
-		tab2 = tb2[tb1][1];
-		break;
-	case 9:
-		tab2 = tb2[tb1][4];
-		break;
-	case 10: case 12:
-		tab2 = tb2[tb1][6];
-		break;
-	}
-return(tb3[tab2]);
+year = dnum / 100;
+month = dnum % 100;
+q = 1;
+m = month;
+
+if(m < 3) {
+	m += 12;
+	year--;
+}
+j = year / 100;
+k = year % 100;
+h = (q + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
+
+switch(h) {
+	case 0: return 6; /* sabato */
+	case 1: return 0; /* domenica */
+	case 2: return 1;
+	case 3: return 2;
+	case 4: return 3;
+	case 5: return 4;
+	case 6: return 5;
+}
+return 0;
 }
 
-int check_date(char *data)
+int check_date(const char *data)
 {
-char mese[4], anno[3];
-int x,res;
+char mese[4];
+const char *dash;
+char year_text[5];
+int x, month = 0, year = 0, year_length;
+
+dash = strchr(data, '-');
+if(dash == NULL || dash - data != 3)
+	return(0);
 
 strncpy(mese, data, 3);
 mese[3] = '\0';
-anno[0] = data[4];
-anno[1] = data[5];
-anno[2] = '\0';
-res = atoi(anno);
-if(res < 22)
+year_text[0] = '\0';
+strncpy(year_text, dash + 1, 4);
+year_text[4] = '\0';
+year_length = strlen(dash + 1);
+
+if(year_length != 2 && year_length != 4)
 	return(0);
-else if (res > 26)
+for(x = 0; x < year_length; x++)
+	if(!isdigit((unsigned char)(dash + 1)[x]))
+		return(0);
+
+year = atoi(dash + 1);
+if(year_length == 2)
+	year += 2000;
+if(year < 1 || year > 9999)
 	return(0);
+
 for(x = 0;x < 12;x++)
 	if(strcmp(mese,mesi[x]) == 0)
-		return((x + 1) * 100 + res);
+		month = x + 1;
+
+if(month == 0)
+	return(0);
+
+return(year * 100 + month);
 return(0);
 }
 
 void build_month(int day, int dnum)
 {
-int month,x,y;
+int month,x,y,year;
 
-month = fabs(dnum/100) - 1;
-/*
-/*    la sottrazione di una unità serve per riportare il mese all'indice che parte da 0
-*/
-printf("mese = %s\n",mesi[month]);
+year = dnum / 100;
+month = dnum % 100 - 1;
     for(x = 0;x < 4;x++) {
         if((fest[month][x]) != 0) {
 	    y = fest[month][x] - 1;
@@ -306,35 +308,114 @@ printf("mese = %s\n",mesi[month]);
         	x = 0;
 	if(mes[y] != gfest)
 	        mes[y] = giorni[x];
-	printf(RED"mes[%d] = %s\n",y,mes[y]);
 	++y;
 	++x;
-    } while(y < dmesi[month]);
-    printf(WHITE);
+    } while(y < days_in_month(year, month + 1));
 return;
+}
+
+static int read_token(FILE *file, char *buffer, size_t size)
+{
+	size_t length = 0;
+	int ch, too_long = 0;
+
+	do {
+		ch = fgetc(file);
+	} while(ch != EOF && isspace((unsigned char)ch));
+	if(ch == EOF)
+		return ferror(file) ? -1 : 0;
+
+	do {
+		if(length + 1 < size)
+			buffer[length++] = (char)ch;
+		else
+			too_long = 1;
+		ch = fgetc(file);
+	} while(ch != EOF && !isspace((unsigned char)ch));
+	buffer[length] = '\0';
+
+	if(ferror(file) || too_long)
+		return -1;
+	return 1;
+}
+
+static int read_token_into(FILE *file, char *destination, size_t size)
+{
+	char token[64];
+	int result = read_token(file, token, sizeof(token));
+
+	if(result != 1)
+		return result;
+	if(strlen(token) >= size)
+		return -1;
+	strcpy(destination, token);
+	return 1;
+}
+
+static int read_integer(FILE *file, int *value)
+{
+	char token[64], *end;
+	long parsed;
+	int result = read_token(file, token, sizeof(token));
+
+	if(result != 1)
+		return result;
+	errno = 0;
+	parsed = strtol(token, &end, 10);
+	if(errno == ERANGE || end == token || *end != '\0' ||
+		parsed < INT_MIN || parsed > INT_MAX)
+		return -1;
+	*value = (int)parsed;
+	return 1;
+}
+
+static void free_activity_list(struct activity *activity)
+{
+	while(activity != NULL) {
+		struct activity *next = activity->next;
+		free(activity);
+		activity = next;
+	}
+}
+
+static int wait_for_enter(void)
+{
+	int ch;
+
+	printf("Premi Invio per continuare...");
+	fflush(stdout);
+	do {
+		ch = getchar();
+	} while(ch != '\n' && ch != EOF);
+	return ch != EOF;
 }
 
 int menu()
 {
-int scelta = 0;
+	int scelta = 0, result;
 
-while(scelta == 0) {
-	system("clear");
-	printf("1 - Controlla elenco medici\n");
-	printf("2 - Prepara mese\n");
-	printf("3 - Stampa mese\n");
-	printf("4 - Prepara turni\n");
-	printf("9 - Esci\n\n");
-	printf("scegli: ");
-	scanf("%d",&scelta);
-	};
-return(scelta);
+	while(scelta == 0) {
+		printf("\033[2J\033[H");
+		printf("1 - Controlla elenco medici\n");
+		printf("2 - Prepara mese\n");
+		printf("3 - Stampa mese\n");
+		printf("4 - Prepara turni\n");
+		printf("9 - Esci\n\n");
+		printf("scegli: ");
+		result = read_integer(stdin, &scelta);
+		if(result == 0)
+			return 9;
+		if(result < 0) {
+			printf("Scelta non valida\n");
+			scelta = 0;
+		}
+	}
+	return scelta;
 }
 
 void elenco_medici(struct medico *doc)
 {
-char c;
-int x = 0;
+	int x = 0;
 
 	do {
 		printf("id = %d\n",doc->id);
@@ -343,84 +424,128 @@ int x = 0;
 		doc = doc->next;
 		printf("next = %s\n",doc->name);
 	} while(++x < 14);
-	scanf("%c",&c);
-	scanf("%c",&c);
+	wait_for_enter();
 }
 
-struct activity *lavura2()
+struct activity *lavura2(FILE *fatt)
 {
-	FILE *fatt;
-	char buf[4],bigino[44];
-	int c;
-	struct activity *att1, *prosim;
+	char token[64];
+	int result;
+	struct activity *activity, *activities = NULL;
 
-	fatt = fopen("attivita.txt","r");
-	if(fatt != NULL)
-		do {
-			fscanf(fatt,"%s",bigino);
-		} while(strcmp(bigino,"---") != 0);
 	if(fatt == NULL)
-        return(NULL);
-	else
-		prosim = NULL;
-		do {
-			att1 = malloc(sizeof(struct activity));
-			fscanf(fatt,"%s",buf);
-			printf("buf = %s\n",buf);
-			strcpy(att1->id,buf);
-			fscanf(fatt,"%s",buf);
-			c = atoi(buf);
-			if(c == 0)
-				att1->altro = FALSE;
-			else
-				att1->altro = TRUE;
-			fscanf(fatt,"%s",buf);
-			strcpy(att1->name,buf);
-			fscanf(fatt,"%s",buf);
-			c = atoi(buf);
-			att1->init = c;
-			fscanf(fatt,"%d",&c);
-			att1->length = c;
-			fscanf(fatt,"%s",buf);
-			strcpy(att1->when,buf);
-			fscanf(fatt,"%s",buf);
-			c = atoi(buf);
-			att1->who = c;
-			att1->next = prosim;
-			fscanf(fatt,"%s",buf);
-			prosim = att1;
-		} while(strcmp(buf,"*-*") != 0);
-	return(att1);
+		return NULL;
+	do {
+		result = read_token(fatt, token, sizeof(token));
+		if(result != 1) {
+			fprintf(stderr, "Formato non valido in attivita.txt\n");
+			return NULL;
+		}
+	} while(strcmp(token, "---") != 0);
+
+	result = read_token(fatt, token, sizeof(token));
+	if(result != 1) {
+		fprintf(stderr, "Formato non valido in attivita.txt\n");
+		return NULL;
+	}
+	while(strcmp(token, "*-*") != 0) {
+		activity = calloc(1, sizeof(*activity));
+		if(activity == NULL) {
+			perror("calloc");
+			free_activity_list(activities);
+			return NULL;
+		}
+		if(strlen(token) >= sizeof(activity->id)) {
+			free(activity);
+			goto invalid_activity_file;
+		}
+		strcpy(activity->id, token);
+		if(read_integer(fatt, &activity->altro) != 1 ||
+			read_token_into(fatt, activity->name, sizeof(activity->name)) != 1 ||
+			read_integer(fatt, &activity->init) != 1 ||
+			read_integer(fatt, &activity->length) != 1 ||
+			read_token_into(fatt, activity->when, sizeof(activity->when)) != 1 ||
+			read_integer(fatt, &activity->who) != 1) {
+			free(activity);
+			goto invalid_activity_file;
+		}
+		activity->altro = activity->altro != 0;
+		activity->next = activities;
+		activities = activity;
+
+		result = read_token(fatt, token, sizeof(token));
+		if(result != 1)
+			goto invalid_activity_file;
+		if(strcmp(token, "---") == 0) {
+			result = read_token(fatt, token, sizeof(token));
+			if(result != 1)
+				goto invalid_activity_file;
+		}
+	}
+	return activities;
+
+invalid_activity_file:
+	fprintf(stderr, "Formato non valido in attivita.txt\n");
+	free_activity_list(activities);
+	return NULL;
 }
 
 struct medico *dutur2()
 {
 	FILE *fatt;
-	char buf[15];
+	char token[64];
 	int c = 13;
-	struct medico *doc, *prosim, *first;
+	int result;
+	struct medico *doc, *prosim = NULL, *first = NULL;
 
 	fatt = fopen("medici.txt","r");
-	if(fatt == NULL)
-        return(NULL);
-	else {
-		prosim = NULL;
-		do {
-			doc = malloc(sizeof(struct medico));
-			if(c == 13)
-				first = doc;
-			doc->id = c--;
-			fscanf(fatt,"%s",buf);
-			strcpy(doc->name,buf);
-			fscanf(fatt,"%s",buf);
-			strcpy(doc->cap,buf);
-			doc->next = prosim;
-			fscanf(fatt,"%s",buf);
-			prosim = doc;
-		} while(strcmp(buf,"*-*") != 0);
-		first->next = doc;
+	if(fatt == NULL) {
+		perror("medici.txt");
+		return NULL;
 	}
-	return(doc);
+	result = read_token(fatt, token, sizeof(token));
+	while(result == 1 && strcmp(token, "*-*") != 0) {
+		doc = calloc(1, sizeof(*doc));
+		if(doc == NULL) {
+			perror("calloc");
+			goto invalid_medici_file;
+		}
+		if(c < 0 || strlen(token) >= sizeof(doc->name)) {
+			free(doc);
+			goto invalid_medici_file;
+		}
+		doc->id = c--;
+		strcpy(doc->name, token);
+		if(read_token_into(fatt, doc->cap, sizeof(doc->cap)) != 1 ||
+			read_token(fatt, token, sizeof(token)) != 1) {
+			free(doc);
+			goto invalid_medici_file;
+		}
+		doc->next = prosim;
+		prosim = doc;
+		if(first == NULL)
+			first = doc;
+		if(strcmp(token, "---") == 0)
+			result = read_token(fatt, token, sizeof(token));
+		else
+			result = 1;
+	}
+	if(result != 1 || first == NULL)
+		goto invalid_medici_file;
+
+	first->next = doc;
+	fclose(fatt);
+	return doc;
+
+invalid_medici_file:
+	fprintf(stderr, "Formato non valido in medici.txt\n");
+	while(prosim != NULL) {
+		doc = prosim->next;
+		free(prosim);
+		prosim = doc;
+	}
+	fclose(fatt);
+	return NULL;
 }
 
 struct medico *panta_rei(struct medico *current)
@@ -489,21 +614,25 @@ struct err *track(struct activity *todo, int x)
 	struct err *errore,*bup;
 
 	bup = erur;
-	while(erur->next == NULL)
+	while(erur != NULL && erur->next != NULL)
 	{
 		erur = erur->next;
 	}
 	errore = malloc(sizeof(struct err));
 	errore->noghesta[0] = todo->id[0];
 	errore->giorno = x;
-	erur->next = errore;
+	errore->next = NULL;
+	if(erur == NULL)
+		erur = errore;
+	else
+		erur->next = errore;
 	return(bup);
 }
 
 void ciapa_chi(int dnum, struct medico *current, struct activity *todo)
 {
 	char firstday[4],c[2];
-	int month,x,z,y,temp,var,num,buf,buf2,result;
+	int month,year,x,z,y,temp,var,num,buf,buf2,result;
 	struct medico *first;
 
 	first = current;
@@ -525,10 +654,11 @@ void ciapa_chi(int dnum, struct medico *current, struct activity *todo)
 			strcpy(firstday,"ven");
 			break;
 	}
-	month = fabs(dnum/100);
+	month = dnum % 100;
+	year = dnum / 100;
 	var = num = 0;
 /*	printf("month = %d\n",month); */
-	for(x = 0;x < dmesi[month - 1];x++) {
+	for(x = 0;x < days_in_month(year, month);x++) {
 		if(var == 0) {
    			result = strcmp(firstday,mes[x]);             /* cerca il primo giorno dell'attività */
    			if(todo->init == -1)                          /* se l'attività è presente sempre e non inizia in un giorno specifico */
@@ -544,8 +674,8 @@ void ciapa_chi(int dnum, struct medico *current, struct activity *todo)
 			if(result == 0) {
 				num = todo->who;							/* numero di medici per una attività */
 				var = todo->length; 							/* imposta la lunghezza del periodo dell'attività */
-				if((x + todo->length) > dmesi[month - 1])                        /* controllo per l'ultimo giorno del mese */
-					var = dmesi[month - 1] - x;
+				if((x + todo->length) > days_in_month(year, month))                        /* controllo per l'ultimo giorno del mese */
+						var = days_in_month(year, month) - x;
 				buf = var;
 				buf2 = x;
 			}	
@@ -578,7 +708,7 @@ void ciapa_chi(int dnum, struct medico *current, struct activity *todo)
 					if(todo->altro == FALSE)            /* FALSE se matt deve essere libera */
 						turnim[x][current->id] = '*';
 				}
-				if(x < dmesi[month - 1]) {
+				if(x + 1 < days_in_month(year, month)) {
 					if(todo->id[0] == 'n') {
 						turnim[x + 1][current->id] = 's';
 						turnip[x + 1][current->id] = '*';	
@@ -598,32 +728,305 @@ void ciapa_chi(int dnum, struct medico *current, struct activity *todo)
 	}
 }
 
-void main(int argc, char *argv[])
+void print_shift_table(int dnum)
 {
-char data[15],risp[2],c; 
-int x, y, dnum, day1, days, item;
 struct medico *current, *first;
 struct activity *todo;
 FILE *fatt;
-/*
-GtkWidget *window;
+int x, y, year, month, days;
 
-gtk_init(&argc, &argv);
-window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-gtk_widget_show(window);
-g_signal_connect(window, "destroy",
-    G_CALLBACK(gtk_main_quit), NULL);  
-gtk_main();
-*/
 first = current = dutur2();
+if(first == NULL)
+	return;
+
+fatt = fopen("attivita.txt","r");
+if(fatt == NULL)
+	return;
+todo = lavura2(fatt);
+fclose(fatt);
+if(todo == NULL)
+	return;
+
+cursor = 0;
+for(x = 0;x < 31;x++) {
+	for(y = 0;y < 14;y++) {
+		turnim[x][y] = ' ';
+		turnip[x][y] = ' ';
+		errori[x] = ' ';
+	}
+}
+erur = NULL;
+do {
+	current = first;
+	ciapa_chi(dnum,current,todo);
+	todo = todo->next;
+} while(todo != NULL);
+
+year = dnum / 100;
+month = dnum % 100;
+days = days_in_month(year, month);
+
+printf("%s %d\n\n",mesi[month - 1],year);
+printf("Giorno  Sett |");
+current = first;
+for(y = 0;y < 14;y++) {
+	printf(" %-3.3s |",current->name);
+	current = current->next;
+}
+printf("\n");
+printf("--------------");
+for(y = 0;y < 14;y++)
+	printf("------");
+printf("\n");
+
+for(x = 0;x < days;x++) {
+	printf("%-6d %-3.3s |",x + 1,mes[x]);
+	for(y = 0;y < 14;y++)
+		printf(" %2c%c |",turnim[x][y],turnip[x][y]);
+	printf("\n");
+}
+}
+
+int run_cli(int argc, char *argv[])
+{
+int dnum, day1, year, month, days, x, y;
+struct medico *first, *current;
+
+if(argc == 2 && strcmp(argv[1],"--medici") == 0) {
+	first = dutur2();
+	current = first;
+	if(current == NULL) {
+		printf("Impossibile aprire medici.txt\n");
+		return(1);
+	}
+	do {
+		printf("%d - %s\n",current->id,current->name);
+		current = current->next;
+	} while(current != NULL && current != first);
+	return(0);
+}
+
+if(argc == 3 && (strcmp(argv[1],"--mese") == 0 || strcmp(argv[1],"--turni") == 0)) {
+	dnum = check_date(argv[2]);
+	if(dnum == 0) {
+		printf("Formato data errato. Usare es. gen-2026\n");
+		return(1);
+	}
+
+day1 = get_day(dnum);
+year = dnum / 100;
+month = dnum % 100;
+for(x = 0;x < 31;x++)
+	mes[x] = "";
+build_month(day1,dnum);
+
+if(strcmp(argv[1],"--mese") == 0) {
+	days = days_in_month(year,month);
+	printf("%s %d\n",mesi[month - 1],year);
+	for(x = 0;x < days;x++)
+		printf("%d\t%s\n",x + 1,mes[x]);
+	return(0);
+}
+
+print_shift_table(dnum);
+return(0);
+}
+
+return(-1);
+}
+
+typedef struct {
+	GtkWidget *date_entry;
+	GtkTextBuffer *output_buffer;
+} GuiState;
+
+typedef struct {
+	GuiState *state;
+	gchar *command;
+} GuiAction;
+
+static gchar *program_path;
+static gchar *program_directory;
+
+static void set_gui_output(GuiState *state, const gchar *text)
+{
+	gtk_text_buffer_set_text(state->output_buffer, text, -1);
+}
+
+static void free_gui_action(gpointer data)
+{
+	GuiAction *action = data;
+	g_free(action->command);
+	g_free(action);
+}
+
+static void on_action_clicked(GtkButton *button, gpointer user_data)
+{
+	GuiAction *action = g_object_get_data(G_OBJECT(button), "gui-action");
+	const gchar *date = gtk_editable_get_text(GTK_EDITABLE(action->state->date_entry));
+	gchar *child_argv[4] = { program_path, action->command, NULL, NULL };
+	gchar *stdout_text = NULL, *stderr_text = NULL;
+	gint wait_status;
+	GError *error = NULL;
+	GString *output;
+
+	(void)user_data;
+	if(strcmp(action->command, "--medici") != 0) {
+		if(check_date(date) == 0) {
+			set_gui_output(action->state,
+				"Formato data non valido. Usa il formato gen-2026.");
+			return;
+		}
+		child_argv[2] = g_strdup(date);
+	}
+
+	if(!g_spawn_sync(program_directory, child_argv, NULL, G_SPAWN_DEFAULT,
+			NULL, NULL, &stdout_text, &stderr_text, &wait_status, &error)) {
+		gchar *message = g_strdup_printf("Errore nell'avvio dell'operazione: %s",
+			error->message);
+		set_gui_output(action->state, message);
+		g_free(message);
+		g_error_free(error);
+		g_free(child_argv[2]);
+		return;
+	}
+
+	output = g_string_new(stdout_text != NULL ? stdout_text : "");
+	if(stderr_text != NULL && stderr_text[0] != '\0') {
+		if(output->len > 0)
+			g_string_append_c(output, '\n');
+		g_string_append(output, stderr_text);
+	}
+	if(!g_spawn_check_wait_status(wait_status, &error)) {
+		if(output->len > 0)
+			g_string_append_c(output, '\n');
+		g_string_append_printf(output, "Operazione terminata con errore: %s",
+			error->message);
+		g_error_free(error);
+	}
+	if(output->len == 0)
+		g_string_append(output, "Nessun risultato.");
+	set_gui_output(action->state, output->str);
+
+	g_string_free(output, TRUE);
+	g_free(stdout_text);
+	g_free(stderr_text);
+	g_free(child_argv[2]);
+}
+
+static GtkWidget *add_action_button(GtkWidget *box, GuiState *state,
+	const gchar *label, const gchar *command)
+{
+	GtkWidget *button = gtk_button_new_with_label(label);
+	GuiAction *action = g_new0(GuiAction, 1);
+
+	action->state = state;
+	action->command = g_strdup(command);
+	g_object_set_data_full(G_OBJECT(button), "gui-action", action, free_gui_action);
+	g_signal_connect(button, "clicked", G_CALLBACK(on_action_clicked), NULL);
+	gtk_box_append(GTK_BOX(box), button);
+	return button;
+}
+
+static void activate_gui(GtkApplication *application, gpointer user_data)
+{
+	GuiState *state = g_new0(GuiState, 1);
+	GtkWidget *window = gtk_application_window_new(application);
+	GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	GtkWidget *title = gtk_label_new("Gestione turni");
+	GtkWidget *date_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	GtkWidget *date_label = gtk_label_new("Mese e anno:");
+	GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	GtkWidget *text_view = gtk_text_view_new();
+	GtkWidget *scroll = gtk_scrolled_window_new();
+
+	(void)user_data;
+	gtk_window_set_title(GTK_WINDOW(window), "Gestione turni");
+	gtk_window_set_default_size(GTK_WINDOW(window), 900, 650);
+	gtk_widget_set_margin_top(layout, 16);
+	gtk_widget_set_margin_bottom(layout, 16);
+	gtk_widget_set_margin_start(layout, 16);
+	gtk_widget_set_margin_end(layout, 16);
+
+	gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+	gtk_widget_add_css_class(title, "title-2");
+	gtk_box_append(GTK_BOX(layout), title);
+
+	gtk_label_set_xalign(GTK_LABEL(date_label), 0.0f);
+	gtk_box_append(GTK_BOX(date_row), date_label);
+	state->date_entry = gtk_entry_new();
+	gtk_editable_set_text(GTK_EDITABLE(state->date_entry), "gen-2026");
+	gtk_entry_set_placeholder_text(GTK_ENTRY(state->date_entry), "es. gen-2026");
+	gtk_widget_set_hexpand(state->date_entry, TRUE);
+	gtk_box_append(GTK_BOX(date_row), state->date_entry);
+	gtk_box_append(GTK_BOX(layout), date_row);
+
+	add_action_button(actions, state, "Elenco medici", "--medici");
+	add_action_button(actions, state, "Prepara mese", "--mese");
+	add_action_button(actions, state, "Prepara turni", "--turni");
+	gtk_box_append(GTK_BOX(layout), actions);
+
+	gtk_text_view_set_editable(GTK_TEXT_VIEW(text_view), FALSE);
+	gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(text_view), FALSE);
+	gtk_text_view_set_monospace(GTK_TEXT_VIEW(text_view), TRUE);
+	state->output_buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
+	set_gui_output(state, "Scegli un'operazione per visualizzare i risultati.");
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), text_view);
+	gtk_widget_set_vexpand(scroll, TRUE);
+	gtk_box_append(GTK_BOX(layout), scroll);
+
+	gtk_window_set_child(GTK_WINDOW(window), layout);
+	g_object_set_data_full(G_OBJECT(window), "gui-state", state, g_free);
+	gtk_window_present(GTK_WINDOW(window));
+}
+
+int main(int argc, char *argv[])
+{
+char data[15];
+int x, y, dnum, day1, days, item, year;
+struct medico *current, *first;
+struct activity *todo;
+FILE *fatt;
+int cli_result = run_cli(argc,argv);
+
+if(cli_result != -1)
+	return(cli_result);
+
+if(argc == 1) {
+	GtkApplication *application;
+	int status;
+
+	program_path = g_canonicalize_filename(argv[0], NULL);
+	program_directory = g_path_get_dirname(program_path);
+	application = gtk_application_new("org.rbalg.programmi",
+		G_APPLICATION_DEFAULT_FLAGS);
+	g_signal_connect(application, "activate", G_CALLBACK(activate_gui), NULL);
+	status = g_application_run(G_APPLICATION(application), argc, argv);
+	g_object_unref(application);
+	g_free(program_path);
+	g_free(program_directory);
+	return(status);
+}
+
+first = current = dutur2();
+if(first == NULL)
+	return 1;
 while((item = menu()) != 9) {
 	if(item == 1)
 		elenco_medici(current);
 	else if(item == 2) {
 		dnum = 0;
 		while(dnum == 0) {
-			printf("immetti mese e anno, es <gen-23> ");
-			scanf("%s",data);
+			int result;
+
+			printf("immetti mese e anno, es <gen-2026> ");
+			result = read_token(stdin, data, sizeof(data));
+			if(result == 0)
+				return 0;
+			if(result < 0) {
+				printf("formato data errato\n");
+				continue;
+			}
 			dnum = check_date(data);
 			if (dnum == 0)
 				printf("formato data errato\n");
@@ -632,23 +1035,22 @@ while((item = menu()) != 9) {
 		day1 = get_day(dnum);
 		printf("il primo giorno del mese selezionato è = %s\n",giorni[day1]);
 		build_month(day1,dnum);
-/*
-		printf("tutto OK\n");
-		scanf("%s",risp);
-*/
 	}
 	else if(item == 3) {
 		for(x = 0;x < 31;x++)
 			printf("%d %s\n",x + 1,mes[x]);
-		scanf("%c",&c);
-		scanf("%c",&c);
+		wait_for_enter();
 	}
 	else if(item == 4) {
 		fatt = fopen("attivita.txt","r");
-		if(fatt == NULL)
+		if(fatt == NULL) {
+			perror("attivita.txt");
         	break;
-		else
-			todo = lavura2(fatt);	
+		}
+		todo = lavura2(fatt);
+		fclose(fatt);
+		if(todo == NULL)
+			continue;
 		cursor = 0;
 		for(x = 0;x < 31;x++) {
 			for(y = 0;y < 14;y++) {
@@ -675,8 +1077,9 @@ while((item = menu()) != 9) {
 			cursor = current->id;
 		}
 		printf("%c\n",124);
-		y = fabs(dnum/100);
-		days = dmesi[y-1];
+		year = dnum / 100;
+		y = dnum % 100;
+		days = days_in_month(year, y);
 		for(x = 0;x < days;x++) {
 			if(strcmp(mes[x],"SAB") == 0)
 				printf("%s",RED);
@@ -703,10 +1106,9 @@ while((item = menu()) != 9) {
 				break;			
 */
 		}
-		scanf("%s",risp);
+		wait_for_enter();
 	}
 }
+	return(0);
 }
-
-
 
